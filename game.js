@@ -148,6 +148,54 @@ class Asteroid {
   }
 }
 
+// ── Power-up: disparo triple ──────────────────────────────────────────────────
+const TRIPLE_DURATION = 10; // segundos de efecto
+const TRIPLE_SPREAD = 0.2; // rad entre balas del abanico
+const POWERUP_CHANCE = 0.12; // probabilidad al destruir un asteroide
+const POWERUP_TTL = 10; // segundos antes de que desaparezca sin recoger
+const POWERUP_COLOR = "#4df";
+
+class PowerUp {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    const angle = rand(0, Math.PI * 2);
+    this.vx = Math.cos(angle) * 40;
+    this.vy = Math.sin(angle) * 40;
+    this.ttl = POWERUP_TTL;
+    this.radius = 12;
+    this.dead = false;
+  }
+
+  update(dt) {
+    this.x = wrap(this.x + this.vx * dt, W);
+    this.y = wrap(this.y + this.vy * dt, H);
+    this.ttl -= dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    // Parpadea cuando está por desaparecer
+    if (this.ttl < 3 && Math.floor(this.ttl * 8) % 2 === 0) return;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.strokeStyle = POWERUP_COLOR;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    // Icono: tres líneas en abanico
+    ctx.beginPath();
+    for (const dx of [-5, 0, 5]) {
+      ctx.moveTo(0, 5);
+      ctx.lineTo(dx, -5);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 // ── Ship ──────────────────────────────────────────────────────────────────────
 class Ship {
   constructor() {
@@ -164,6 +212,7 @@ class Ship {
     this.thrusting = false;
     this.invincible = 3;
     this.shootCooldown = 0;
+    this.tripleTime = 0;
     this.dead = false;
   }
 
@@ -171,6 +220,7 @@ class Ship {
     if (this.dead) return;
     if (this.invincible > 0) this.invincible -= dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
+    if (this.tripleTime > 0) this.tripleTime -= dt;
 
     const ROT = 3.5; // rad/s
     const THRUST = 260; // px/s²
@@ -197,7 +247,9 @@ class Ship {
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
-    return [new Bullet(ox, oy, this.angle)];
+    const offsets =
+      this.tripleTime > 0 ? [-TRIPLE_SPREAD, 0, TRIPLE_SPREAD] : [0];
+    return offsets.map((o) => new Bullet(ox, oy, this.angle + o));
   }
 
   draw() {
@@ -269,7 +321,7 @@ class Particle {
 }
 
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles;
+let ship, bullets, asteroids, particles, powerUps;
 let score, lives, level;
 let state; // 'playing' | 'dead' | 'gameover'
 let deadTimer;
@@ -292,6 +344,7 @@ function initGame() {
   bullets = [];
   asteroids = [];
   particles = [];
+  powerUps = [];
   score = 0;
   lives = 3;
   level = 1;
@@ -303,7 +356,10 @@ function nextLevel() {
   level++;
   bullets = [];
   particles = [];
+  // El disparo triple activo se conserva al pasar de nivel
+  const { tripleTime } = ship;
   ship.reset();
+  ship.tripleTime = tripleTime;
   spawnAsteroids(3 + level);
 }
 
@@ -337,6 +393,8 @@ function update(dt) {
     particles.forEach((p) => p.update(dt));
     particles = particles.filter((p) => !p.dead);
     asteroids.forEach((a) => a.update(dt));
+    powerUps.forEach((p) => p.update(dt));
+    powerUps = powerUps.filter((p) => !p.dead);
     if (deadTimer <= 0) {
       state = "playing";
       ship.reset();
@@ -353,6 +411,7 @@ function update(dt) {
   bullets.forEach((b) => b.update(dt));
   asteroids.forEach((a) => a.update(dt));
   particles.forEach((p) => p.update(dt));
+  powerUps.forEach((p) => p.update(dt));
 
   bullets = bullets.filter((b) => !b.dead);
   particles = particles.filter((p) => !p.dead);
@@ -367,11 +426,23 @@ function update(dt) {
         score += POINTS[a.size];
         explode(a.x, a.y, a.size * 5);
         newAsteroids.push(...a.split());
+        // Como máximo un power-up en pantalla a la vez
+        if (powerUps.length === 0 && Math.random() < POWERUP_CHANCE)
+          powerUps.push(new PowerUp(a.x, a.y));
       }
     }
   }
   asteroids = asteroids.filter((a) => !a.dead).concat(newAsteroids);
   bullets = bullets.filter((b) => !b.dead);
+
+  // Nave vs power-up
+  for (const p of powerUps) {
+    if (dist(ship, p) < ship.radius + p.radius) {
+      p.dead = true;
+      ship.tripleTime = TRIPLE_DURATION;
+    }
+  }
+  powerUps = powerUps.filter((p) => !p.dead);
 
   // Nave vs asteroide
   if (ship.invincible <= 0) {
@@ -416,6 +487,12 @@ function drawHUD() {
   ctx.fillText(`NIVEL ${level}`, W / 2, 26);
 
   for (let i = 0; i < lives; i++) drawLifeIcon(W - 16 - i * 22, 18);
+
+  if (ship.tripleTime > 0 && !ship.dead) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = POWERUP_COLOR;
+    ctx.fillText(`TRIPLE ${Math.ceil(ship.tripleTime)}s`, 14, 46);
+  }
 }
 
 function drawOverlay(title, sub) {
@@ -435,6 +512,7 @@ function draw() {
   particles.forEach((p) => p.draw());
   asteroids.forEach((a) => a.draw());
   bullets.forEach((b) => b.draw());
+  powerUps.forEach((p) => p.draw());
   ship.draw();
 
   drawHUD();
