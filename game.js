@@ -154,6 +154,8 @@ const TRIPLE_SPREAD = 0.2; // rad entre balas del abanico
 const POWERUP_CHANCE = 0.12; // probabilidad al destruir un asteroide
 const POWERUP_TTL = 10; // segundos antes de que desaparezca sin recoger
 const POWERUP_COLOR = "#4df";
+const TRIPLE_WARNING = 3; // segundos finales en color de aviso
+const TRIPLE_WARNING_COLOR = "#f80";
 
 class PowerUp {
   constructor(x, y) {
@@ -490,8 +492,11 @@ function drawHUD() {
 
   if (ship.tripleTime > 0 && !ship.dead) {
     ctx.textAlign = "left";
-    ctx.fillStyle = POWERUP_COLOR;
+    ctx.fillStyle =
+      ship.tripleTime <= TRIPLE_WARNING ? TRIPLE_WARNING_COLOR : POWERUP_COLOR;
     ctx.fillText(`TRIPLE ${Math.ceil(ship.tripleTime)}s`, 14, 46);
+    // Barra que se acorta con el tiempo restante
+    ctx.fillRect(14, 52, (100 * ship.tripleTime) / TRIPLE_DURATION, 6);
   }
 }
 
